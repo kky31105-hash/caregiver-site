@@ -1,0 +1,274 @@
+/* 용쌤 요양보호사 정보 — main.js (외부 라이브러리 없음) */
+(function () {
+  "use strict";
+
+  /* ---------- 모바일 메뉴 ---------- */
+  var toggle = document.querySelector(".menu-toggle");
+  var mobileMenu = document.getElementById("mobile-menu");
+  if (toggle && mobileMenu) {
+    toggle.addEventListener("click", function () {
+      var open = mobileMenu.hidden;
+      mobileMenu.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+      toggle.setAttribute("aria-label", open ? "메뉴 닫기" : "메뉴 열기");
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && !mobileMenu.hidden) {
+        mobileMenu.hidden = true;
+        toggle.setAttribute("aria-expanded", "false");
+        toggle.focus();
+      }
+    });
+  }
+
+  /* ---------- 맨 위로 ---------- */
+  var toTop = document.querySelector(".to-top");
+  if (toTop) {
+    var onScrollTop = function () {
+      toTop.classList.toggle("is-visible", window.scrollY > 600);
+    };
+    window.addEventListener("scroll", onScrollTop, { passive: true });
+    onScrollTop();
+    toTop.addEventListener("click", function () {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  }
+
+  /* ---------- 읽기 진행률 ---------- */
+  var progress = document.querySelector(".reading-progress");
+  if (progress) {
+    var updateProgress = function () {
+      var doc = document.documentElement;
+      var max = doc.scrollHeight - window.innerHeight;
+      var ratio = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+      progress.style.width = (ratio * 100).toFixed(1) + "%";
+    };
+    window.addEventListener("scroll", updateProgress, { passive: true });
+    window.addEventListener("resize", updateProgress);
+    updateProgress();
+  }
+
+  /* ---------- 목차 현재 위치 표시 ---------- */
+  var tocLinks = Array.prototype.slice.call(document.querySelectorAll(".toc--desktop a[href^='#']"));
+  if (tocLinks.length && "IntersectionObserver" in window) {
+    var linkById = {};
+    tocLinks.forEach(function (a) {
+      linkById[a.getAttribute("href").slice(1)] = a;
+    });
+    var targets = Object.keys(linkById)
+      .map(function (id) { return document.getElementById(id); })
+      .filter(Boolean);
+    var setCurrent = function (id) {
+      tocLinks.forEach(function (a) { a.classList.remove("is-current"); });
+      if (id && linkById[id]) linkById[id].classList.add("is-current");
+    };
+    var visible = {};
+    var io = new IntersectionObserver(
+      function (entries) {
+        entries.forEach(function (en) {
+          visible[en.target.id] = en.isIntersecting;
+        });
+        var current = null;
+        for (var i = 0; i < targets.length; i++) {
+          if (visible[targets[i].id]) { current = targets[i].id; break; }
+        }
+        setCurrent(current);
+      },
+      { rootMargin: "-120px 0px -70% 0px", threshold: 0 }
+    );
+    targets.forEach(function (t) { io.observe(t); });
+  }
+
+  /* ---------- 절별 미니테스트 최고점 표시 (localStorage) ---------- */
+  var bestEls = document.querySelectorAll("[data-quiz-best]");
+  if (bestEls.length && !document.getElementById("quiz-app")) {
+    var reg = {};
+    try { reg = JSON.parse(window.localStorage.getItem("yongssam_quiz_v1") || "{}") || {}; } catch (e) { reg = {}; }
+    Array.prototype.forEach.call(bestEls, function (el) {
+      var sid = el.getAttribute("data-quiz-best");
+      var r = reg[sid];
+      if (!r) {
+        if (!el.classList.contains("best") && el.textContent.indexOf("불러오는 중") !== -1) {
+          el.textContent = "아직 응시 기록이 없습니다. 첫 테스트를 시작해 보세요.";
+        }
+        return;
+      }
+      var total = r.total || 10;
+      var wrongN = (r.wrong || []).length;
+      if (el.classList.contains("best")) {
+        el.textContent = "최고 " + r.best + "/" + total + (wrongN ? " · 오답 " + wrongN : " · 만점");
+        el.classList.add("has-score");
+        if (r.best === total) el.classList.add("is-perfect");
+      } else {
+        el.textContent = "최고 " + r.best + "/" + total + " · 지난 응시 " + r.last + "/" + total + (wrongN ? " · 오답 " + wrongN + "개" : " · 오답 없음");
+      }
+    });
+  }
+
+  /* ---------- 검색 ---------- */
+  var app = document.getElementById("search-app");
+  if (!app) return;
+
+  var indexUrl = app.getAttribute("data-index") || "../search-index.json";
+  var rootPrefix = app.getAttribute("data-root") || "../";
+  var form = document.getElementById("search-form");
+  var input = document.getElementById("search-q");
+  var catSelect = document.getElementById("search-cat");
+  var statusEl = document.getElementById("search-status");
+  var resultsEl = document.getElementById("search-results");
+  var posts = [];
+
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function escapeRegExp(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  function highlight(text, tokens) {
+    var safe = escapeHtml(text);
+    if (!tokens.length) return safe;
+    var re = new RegExp("(" + tokens.map(escapeRegExp).join("|") + ")", "gi");
+    return safe.replace(re, "<mark>$1</mark>");
+  }
+
+  function excerpt(text, tokens, pad) {
+    if (!tokens.length) return text.slice(0, pad * 2) + (text.length > pad * 2 ? "…" : "");
+    var lower = text.toLowerCase();
+    var pos = -1;
+    for (var i = 0; i < tokens.length; i++) {
+      var p = lower.indexOf(tokens[i].toLowerCase());
+      if (p !== -1 && (pos === -1 || p < pos)) pos = p;
+    }
+    if (pos === -1) return text.slice(0, pad * 2) + (text.length > pad * 2 ? "…" : "");
+    var start = Math.max(0, pos - pad);
+    var end = Math.min(text.length, pos + pad * 2);
+    return (start > 0 ? "…" : "") + text.slice(start, end) + (end < text.length ? "…" : "");
+  }
+
+  function normalize(s) {
+    return String(s || "").toLowerCase().replace(/\s+/g, " ");
+  }
+
+  function runSearch(query, cat) {
+    var tokens = normalize(query).split(" ").filter(Boolean);
+    var catSlug = cat || "";
+    var scored = [];
+
+    posts.forEach(function (p) {
+      if (catSlug && p.category !== catSlug) return;
+      var title = normalize(p.title);
+      var summary = normalize(p.summary);
+      var body = normalize(p.body);
+      var tags = normalize((p.tags || []).join(" "));
+      var catName = normalize(p.catName);
+      var score = 0;
+      var allMatch = true;
+      tokens.forEach(function (t) {
+        var hit = false;
+        if (title.indexOf(t) !== -1) { score += 6; hit = true; }
+        if (tags.indexOf(t) !== -1) { score += 4; hit = true; }
+        if (catName.indexOf(t) !== -1) { score += 3; hit = true; }
+        if (summary.indexOf(t) !== -1) { score += 2; hit = true; }
+        if (body.indexOf(t) !== -1) { score += 1; hit = true; }
+        if (!hit) allMatch = false;
+      });
+      if (tokens.length ? allMatch : true) {
+        scored.push({ post: p, score: tokens.length ? score : 0 });
+      }
+    });
+
+    scored.sort(function (a, b) {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.post.date < b.post.date ? 1 : -1;
+    });
+
+    resultsEl.innerHTML = "";
+    if (!scored.length) {
+      statusEl.textContent = "‘" + query + "’에 맞는 글을 찾지 못했습니다. 다른 키워드로 검색해 보세요.";
+      var emptyBox = document.createElement("div");
+      emptyBox.className = "empty";
+      emptyBox.innerHTML =
+        "검색 결과가 없습니다.<br>예: <a href=\"?q=" + encodeURIComponent("시험 일정") + "\">시험 일정</a> · " +
+        "<a href=\"?q=" + encodeURIComponent("급여") + "\">급여</a> · " +
+        "<a href=\"?q=" + encodeURIComponent("보수교육") + "\">보수교육</a>";
+      resultsEl.appendChild(emptyBox);
+      return;
+    }
+
+    statusEl.textContent = tokens.length
+      ? "‘" + query + "’ 검색 결과 " + scored.length + "편"
+      : (catSlug ? "" : "전체 글 ") + scored.length + "편";
+
+    scored.forEach(function (item) {
+      var p = item.post;
+      var card = document.createElement("article");
+      card.className = "search-result";
+      var tagHtml = (p.tags || [])
+        .map(function (t) { return '<span class="tag">#' + escapeHtml(t) + "</span>"; })
+        .join("");
+      card.innerHTML =
+        '<div class="search-result__meta">' +
+        '<span class="chip" style="--chip-color:' + escapeHtml(p.catColor || "#0b6e59") + '">' + escapeHtml(p.catName) + "</span>" +
+        "<time>" + escapeHtml(p.date.replace(/-/g, ". ")) + ".</time></div>" +
+        '<h2><a href="' + rootPrefix + "posts/" + encodeURIComponent(p.url) + 'index.html">' + highlight(p.title, tokens) + "</a></h2>" +
+        "<p>" + highlight(excerpt(p.summary + " " + p.body, tokens, 70), tokens) + "</p>" +
+        '<div class="search-result__tags">' + tagHtml + "</div>";
+      resultsEl.appendChild(card);
+    });
+  }
+
+  function syncUrl(query, cat) {
+    if (!window.history || !window.history.replaceState) return;
+    var params = new URLSearchParams();
+    if (query) params.set("q", query);
+    if (cat) params.set("cat", cat);
+    var qs = params.toString();
+    window.history.replaceState(null, "", window.location.pathname + (qs ? "?" + qs : ""));
+  }
+
+  function applyFromControls(updateUrl) {
+    var query = input.value.trim();
+    var cat = catSelect.value;
+    runSearch(query, cat);
+    if (updateUrl) syncUrl(query, cat);
+  }
+
+  if (form) {
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      applyFromControls(true);
+    });
+  }
+  if (catSelect) {
+    catSelect.addEventListener("change", function () { applyFromControls(true); });
+  }
+  if (input) {
+    var timer = null;
+    input.addEventListener("input", function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () { applyFromControls(true); }, 180);
+    });
+  }
+
+  fetch(indexUrl)
+    .then(function (res) { return res.json(); })
+    .then(function (data) {
+      posts = Array.isArray(data) ? data : [];
+      var params = new URLSearchParams(window.location.search);
+      var q = params.get("q") || "";
+      var cat = params.get("cat") || "";
+      if (input) input.value = q;
+      if (catSelect) catSelect.value = cat;
+      runSearch(q.trim(), cat);
+    })
+    .catch(function () {
+      statusEl.textContent = "검색 데이터를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.";
+    });
+})();
