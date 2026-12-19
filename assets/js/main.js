@@ -105,6 +105,113 @@
     });
   }
 
+  /* ---------- 스크롤 리빌 (경량 IntersectionObserver, prefers-reduced-motion 존중) ---------- */
+  var revealEls = Array.prototype.slice.call(document.querySelectorAll(".reveal"));
+  if (revealEls.length) {
+    var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduceMotion || !("IntersectionObserver" in window)) {
+      revealEls.forEach(function (el) { el.classList.add("is-in"); });
+    } else {
+      document.documentElement.classList.add("has-reveal");
+      var revealIo = new IntersectionObserver(
+        function (entries) {
+          entries.forEach(function (en) {
+            if (en.isIntersecting) {
+              en.target.classList.add("is-in");
+              revealIo.unobserve(en.target);
+            }
+          });
+        },
+        { rootMargin: "0px 0px -6% 0px", threshold: 0.06 }
+      );
+      revealEls.forEach(function (el) { revealIo.observe(el); });
+    }
+  }
+
+  /* ---------- 용쌤 빠른 도우미 (정적 FAQ 챗봇 UI, 서버 없음) ---------- */
+  var qaWidget = document.getElementById("qa-widget");
+  if (qaWidget) {
+    var qaFab = qaWidget.querySelector(".qa-fab");
+    var qaPanel = document.getElementById("qa-panel");
+    var qaClose = qaWidget.querySelector(".qa-close");
+    var qaMessages = document.getElementById("qa-messages");
+    var qaDataEl = document.getElementById("qa-data");
+    var qaItems = [];
+    try { qaItems = JSON.parse(qaDataEl ? qaDataEl.textContent : "[]") || []; } catch (e) { qaItems = []; }
+    var qaById = {};
+    qaItems.forEach(function (it) { qaById[it.id] = it; });
+
+    var qaScroll = function () { qaMessages.scrollTop = qaMessages.scrollHeight; };
+    var openQa = function () {
+      qaPanel.hidden = false;
+      qaFab.setAttribute("aria-expanded", "true");
+      qaWidget.classList.add("is-open");
+      qaScroll();
+    };
+    var closeQa = function (returnFocus) {
+      qaPanel.hidden = true;
+      qaFab.setAttribute("aria-expanded", "false");
+      qaWidget.classList.remove("is-open");
+      if (returnFocus) qaFab.focus();
+    };
+    var addBubble = function (cls, text) {
+      var b = document.createElement("div");
+      b.className = "qa-bubble " + cls;
+      b.textContent = text;
+      qaMessages.appendChild(b);
+      qaScroll();
+      return b;
+    };
+    var askQa = function (id) {
+      var it = qaById[id];
+      if (!it) return;
+      if (qaPanel.hidden) openQa();
+      addBubble("qa-bubble--user", it.q);
+      var answer = addBubble("qa-bubble--bot qa-bubble--typing", "답을 찾는 중…");
+      window.setTimeout(function () {
+        answer.classList.remove("qa-bubble--typing");
+        answer.textContent = it.a;
+        if (it.links && it.links.length) {
+          var box = document.createElement("div");
+          box.className = "qa-links";
+          it.links.forEach(function (lk) {
+            var a = document.createElement("a");
+            a.className = "qa-link";
+            a.href = lk.href;
+            a.textContent = lk.label + " →";
+            if (lk.external) {
+              a.target = "_blank";
+              a.rel = lk.href.indexOf("http://") === 0 ? "noopener noreferrer" : "noopener";
+            }
+            box.appendChild(a);
+          });
+          answer.appendChild(box);
+        }
+        qaScroll();
+      }, 220);
+    };
+
+    if (qaFab) {
+      qaFab.addEventListener("click", function () {
+        if (qaPanel.hidden) openQa(); else closeQa();
+      });
+    }
+    if (qaClose) qaClose.addEventListener("click", function () { closeQa(true); });
+    if (qaPanel) {
+      qaPanel.addEventListener("click", function (ev) {
+        var chip = ev.target.closest ? ev.target.closest("[data-qa]") : null;
+        if (chip) askQa(chip.getAttribute("data-qa"));
+      });
+    }
+    document.addEventListener("click", function (ev) {
+      var opener = ev.target.closest ? ev.target.closest("[data-qa-open]") : null;
+      if (opener) askQa(opener.getAttribute("data-qa-open"));
+    });
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape" && qaPanel && !qaPanel.hidden) closeQa(true);
+    });
+  }
+
   /* ---------- 검색 ---------- */
   var app = document.getElementById("search-app");
   if (!app) return;
