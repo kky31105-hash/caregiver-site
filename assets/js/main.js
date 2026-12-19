@@ -128,6 +128,85 @@
     }
   }
 
+  /* ---------- 홈 히어로 배너 캐러셀 (자동/수동 전환 · 일시정지 · 이전/다음 · 도트) ---------- */
+  var carousel = document.querySelector("[data-carousel]");
+  if (carousel) {
+    var cTrack = carousel.querySelector(".carousel__track");
+    var cSlides = Array.prototype.slice.call(carousel.querySelectorAll(".carousel__slide"));
+    var cDots = Array.prototype.slice.call(carousel.querySelectorAll("[data-carousel-dot]"));
+    var cPrev = carousel.querySelector("[data-carousel-prev]");
+    var cNext = carousel.querySelector("[data-carousel-next]");
+    var cPause = carousel.querySelector("[data-carousel-pause]");
+    var cCurrent = carousel.querySelector("[data-carousel-current]");
+    var cTotal = cSlides.length;
+    var cIndex = 0;
+    var cTimer = null;
+    var cReduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var cInterval = parseInt(carousel.getAttribute("data-autoplay"), 10) || 6000;
+    var cPaused = !!cReduce;
+
+    var cRender = function () {
+      if (cTrack) cTrack.style.transform = "translate3d(" + (-cIndex * 100) + "%,0,0)";
+      cSlides.forEach(function (s, i) {
+        var on = i === cIndex;
+        s.classList.toggle("is-active", on);
+        s.setAttribute("aria-hidden", on ? "false" : "true");
+        var link = s.querySelector("a");
+        if (link) link.setAttribute("tabindex", on ? "0" : "-1");
+      });
+      cDots.forEach(function (d, i) {
+        var on = i === cIndex;
+        d.classList.toggle("is-active", on);
+        if (on) d.setAttribute("aria-current", "true"); else d.removeAttribute("aria-current");
+      });
+      if (cCurrent) cCurrent.textContent = String(cIndex + 1);
+      if (cPause) {
+        cPause.classList.toggle("is-paused", cPaused);
+        cPause.setAttribute("aria-pressed", cPaused ? "true" : "false");
+        cPause.setAttribute("aria-label", cPaused ? "자동 넘김 시작" : "자동 넘김 일시정지");
+      }
+    };
+    var cStop = function () {
+      if (cTimer) { window.clearInterval(cTimer); cTimer = null; }
+    };
+    var cStart = function () {
+      cStop();
+      if (!cPaused && cTotal > 1) {
+        cTimer = window.setInterval(function () { cGo(cIndex + 1); }, cInterval);
+      }
+    };
+    var cGo = function (n) {
+      cIndex = ((n % cTotal) + cTotal) % cTotal;
+      cRender();
+    };
+
+    if (cPrev) cPrev.addEventListener("click", function () { cGo(cIndex - 1); cStart(); });
+    if (cNext) cNext.addEventListener("click", function () { cGo(cIndex + 1); cStart(); });
+    if (cPause) {
+      cPause.addEventListener("click", function () {
+        cPaused = !cPaused;
+        cRender();
+        cStart();
+      });
+    }
+    cDots.forEach(function (d) {
+      d.addEventListener("click", function () {
+        cGo(parseInt(d.getAttribute("data-carousel-dot"), 10) || 0);
+        cStart();
+      });
+    });
+    carousel.addEventListener("keydown", function (ev) {
+      if (ev.key === "ArrowLeft") { cGo(cIndex - 1); cStart(); }
+      if (ev.key === "ArrowRight") { cGo(cIndex + 1); cStart(); }
+    });
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) cStop(); else cStart();
+    });
+
+    cRender();
+    cStart();
+  }
+
   /* ---------- 용쌤 빠른 도우미 (정적 FAQ 챗봇 UI, 서버 없음) ---------- */
   var qaWidget = document.getElementById("qa-widget");
   if (qaWidget) {
@@ -322,7 +401,7 @@
         .join("");
       card.innerHTML =
         '<div class="search-result__meta">' +
-        '<span class="chip" style="--chip-color:' + escapeHtml(p.catColor || "#0b6e59") + '">' + escapeHtml(p.catName) + "</span>" +
+        '<span class="chip" style="--chip-color:' + escapeHtml(p.catColor || "#0A7F76") + '">' + escapeHtml(p.catName) + "</span>" +
         "<time>" + escapeHtml(p.date.replace(/-/g, ". ")) + ".</time></div>" +
         '<h2><a href="' + rootPrefix + "posts/" + encodeURIComponent(p.url) + 'index.html">' + highlight(p.title, tokens) + "</a></h2>" +
         "<p>" + highlight(excerpt(p.summary + " " + p.body, tokens, 70), tokens) + "</p>" +
